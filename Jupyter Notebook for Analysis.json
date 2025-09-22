@@ -1,0 +1,207 @@
+{
+ "cells": [
+  {
+   "cell_type": "markdown",
+   "metadata": {},
+   "source": [
+    "# Credit Risk Scoring Analysis\n",
+    "\n",
+    "This notebook provides a detailed walkthrough of the credit risk scoring project. It covers:\n",
+    "\n",
+    "1.  **Setup & Data Generation:** Installing packages and creating a sample dataset.\n",
+    "2.  **Exploratory Data Analysis (EDA):** Visualizing and understanding the data.\n",
+    "3.  **Data Preprocessing:** Preparing the data for modeling.\n",
+    "4.  **Model Training & Evaluation:** Building and comparing machine learning models.\n",
+    "5.  **Model Interpretation:** Understanding the model's predictions."
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "metadata": {},
+   "source": [
+    "### 1. Setup & Data Generation"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "# This notebook uses a Julia kernel. Make sure you have IJulia installed.\n",
+    "using Pkg\n",
+    "Pkg.add([\"DataFrames\", \"CSV\", \"Plots\", \"StatsPlots\", \"Random\", \"Distributions\", \"MLJ\", \"CategoricalArrays\"])"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "using DataFrames, CSV, Random, Distributions\n",
+    "\n",
+    "function generate_synthetic_data(n_samples::Int=1000)\n",
+    "    Random.seed!(42)\n",
+    "    \n",
+    "    # Features\n",
+    "    age = rand(22:65, n_samples)\n",
+    "    income = rand(30000:150000, n_samples)\n",
+    "    employment_length = rand(0:10, n_samples)\n",
+    "    home_ownership = rand([\"RENT\", \"MORTGAGE\", \"OWN\"], n_samples)\n",
+    "    loan_amount = rand(1000:35000, n_samples)\n",
+    "    term = rand([36, 60], n_samples)\n",
+    "    interest_rate = rand(5.0:25.0, n_samples)\n",
+    "    purpose = rand([\"debt_consolidation\", \"credit_card\", \"home_improvement\", \"other\"], n_samples)\n",
+    "    credit_score = rand(600:850, n_samples)\n",
+    "    open_credit_lines = rand(2:30, n_samples)\n",
+    "    delinquency_history = rand(0:5, n_samples)\n",
+    "\n",
+    "    # Target variable (default probability increases with worse conditions)\n",
+    "    prob_default = 1 ./ (1 .+ exp.(-(\n",
+    "        -0.05 .* (credit_score .- 700) +\n",
+    "        0.08 .* (interest_rate .- 12) +\n",
+    "        0.00002 .* (loan_amount .- 15000) -\n",
+    "        0.00001 .* (income .- 75000) \n",
+    "    )))\n",
+    "    \n",
+    "    default = [rand(Bernoulli(p)) for p in prob_default]\n",
+    "    \n",
+    "    df = DataFrame(\n",
+    "        age=age, income=income, employment_length=employment_length,\n",
+    "        home_ownership=home_ownership, loan_amount=loan_amount, term=term,\n",
+    "        interest_rate=interest_rate, purpose=purpose, credit_score=credit_score,\n",
+    "        open_credit_lines=open_credit_lines, delinquency_history=delinquency_history,\n",
+    "        default=default\n",
+    "    )\n",
+    "    \n",
+    "    # Introduce some missing values\n",
+    "    df.employment_length = allowmissing(df.employment_length)\n",
+    "    df.employment_length[rand(1:n_samples, 50)] .= missing\n",
+    "\n",
+    "    # Save to file\n",
+    "    mkpath(\"../data\")\n",
+    "    CSV.write(\"../data/loan_data.csv\", df)\n",
+    "    \n",
+    "    return df\n",
+    "end\n",
+    "\n",
+    "df = generate_synthetic_data()\n",
+    "println(\"Synthetic dataset generated and saved.\")\n",
+    "first(df, 5)"
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "metadata": {},
+   "source": [
+    "### 2. Exploratory Data Analysis (EDA)"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "using Plots, StatsPlots\n",
+    "\n",
+    "describe(df)"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "# Distribution of the target variable\n",
+    "@df df bar(:default, title=\"Loan Default Distribution\", legend=false)"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "# Default rate by loan purpose\n",
+    "df_grouped = combine(groupby(df, :purpose), :default => mean => :default_rate)\n",
+    "@df df_grouped bar(:purpose, :default_rate, title=\"Default Rate by Loan Purpose\", xrotation=45, legend=false)"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "# Credit Score distribution by default status\n",
+    "@df df density(:credit_score, group=:default, title=\"Credit Score Distribution by Default Status\", legend=:topleft)"
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "metadata": {},
+   "source": [
+    "### 3. Data Preprocessing & Modeling\n",
+    "\n",
+    "Now we'll use the scripts we created in the `src/` directory to perform the main workflow."
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": null,
+   "metadata": {},
+   "outputs": [],
+   "source": [
+    "include(\"../src/data_preprocessing.jl\")\n",
+    "include(\"../src/model_training.jl\")\n",
+    "include(\"../src/model_evaluation.jl\")\n",
+    "\n",
+    "# --- Workflow --- #\n",
+    "\n",
+    "# 1. Load and Preprocess\n",
+    "filepath = \"../data/loan_data.csv\"\n",
+    "df = load_and_clean_data(filepath)\n",
+    "X, y = preprocess_data(df)\n",
+    "\n",
+    "# 2. Train Models\n",
+    "trained_machines, test_rows = train_and_tune_models(X, y)\n",
+    "\n",
+    "# 3. Evaluate the best model (e.g., XGBoost)\n",
+    "best_mach = trained_machines[\"XGBoost\"]\n",
+    "X_test = X[test_rows, :]\n",
+    "y_test = y[test_rows]\n",
+    "\n",
+    "println(\"--- Evaluating XGBoost Model ---\")\n",
+    "results = evaluate_model(best_mach, X_test, y_test)\n",
+    "\n",
+    "# 4. Interpret\n",
+    "plot_feature_importance(best_mach)"
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "metadata": {},
+   "source": [
+    "The code above runs the entire pipeline. The output plots (`roc_curve.png` and `feature_importance.png`) will be saved to the root directory of the notebook."
+   ]
+  }
+ ],
+ "metadata": {
+  "kernelspec": {
+   "display_name": "Julia 1.x.x",
+   "language": "julia",
+   "name": "julia-1.x"
+  },
+  "language_info": {
+   "file_extension": ".jl",
+   "mimetype": "application/julia",
+   "name": "julia",
+   "version": "1.x.x"
+  }
+ },
+ "nbformat": 4,
+ "nbformat_minor": 2
+}
